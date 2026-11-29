@@ -32,16 +32,24 @@ jobs:
             pkg-config m4 libtool \
             automake autoconf
 
+    
       - name: Install WeebX Clang
         run: |
-          wget "$(curl -fsSL https://raw.githubusercontent.com/XSans0/WeebX-Clang/main/main/link.txt)" \
-            -O weebx-clang.tar.gz
+          git clone --depth=1 https://github.com/XSans0/WeebX-Clang.git weebx
+          mkdir -p toolchain
+          cp -a weebx/. toolchain/
 
-          mkdir -p clang
-          tar -xf weebx-clang.tar.gz -C clang
+          echo "Checking toolchain contents:"
+          find toolchain -maxdepth 3 -type f -name clang
 
-          test -x clang/bin/clang
-          clang/bin/clang --version
+          if [ ! -x toolchain/bin/clang ]; then
+            echo "Clang not found at toolchain/bin/clang"
+            find toolchain -maxdepth 4 -type f | head -100
+            exit 1
+          fi
+
+          toolchain/bin/clang --version
+
 
       - name: Build A51 AOSP Kernel with KernelSU
         run: |
