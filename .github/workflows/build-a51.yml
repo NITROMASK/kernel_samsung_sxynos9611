@@ -1,0 +1,93 @@
+
+name: Build A51 KernelSU
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build Galaxy A51 Kernel
+    runs-on: ubuntu-22.04
+    timeout-minutes: 360
+
+    steps:
+      - name: Checkout kernel source
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            git curl wget make \
+            bc bison flex \
+            build-essential \
+            libssl-dev libelf-dev \
+            python3 python3-pip \
+            cpio zip unzip rsync \
+            pkg-config m4 libtool \
+            automake autoconf
+
+      - name: Install WeebX Clang
+        run: |
+          wget "$(curl -fsSL https://raw.githubusercontent.com/XSans0/WeebX-Clang/main/main/link.txt)" \
+            -O weebx-clang.tar.gz
+
+          mkdir -p clang
+          tar -xf weebx-clang.tar.gz -C clang
+
+          test -x clang/bin/clang
+          clang/bin/clang --version
+
+      - name: Build A51 AOSP Kernel with KernelSU
+        run: |
+          python3 build_kernel.py --aosp --target a51
+
+      - name: Find kernel ZIP
+        id: package
+        run: |
+          ZIP=$(find . -type f -name 'Grass*.zip' \
+            ! -path './.git/*' | head -n 1)
+
+          if [ -z "$ZIP" ]; then
+            echo "ERROR: No Grass kernel ZIP was generated!"
+            echo "Searching for generated ZIP files:"
+            find . -type f -name '*.zip'
+            exit 1
+          fi
+
+          echo "Found kernel: $ZIP"
+          echo "zip=$ZIP" >> "$GITHUB_OUTPUT"
+
+      - name: Generate release tag
+        id: release
+        run: |
+          TAG="a51-kernelsu-$(date -u +%Y%m%d-%H%M%S)"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.release.outputs.tag }}
+          name: A51 KernelSU ${{ steps.release.outputs.tag }}
+          body: |
+            ## Galaxy A51 Kernel
+
+            - Device: Samsung Galaxy A51 (SM-A515F)
+            - Target: a51
+            - Variant: AOSP
+            - KernelSU: Enabled
+            - Compiler: WeebX Clang
+
+            Automatically built using GitHub Actions.
+
+            **Experimental build. Flash at your own risk.**
+          files: ${{ steps.package.outputs.zip }}
+          prerelease: true
+          make_latest: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
