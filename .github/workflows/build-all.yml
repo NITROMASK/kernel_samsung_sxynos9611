@@ -1,0 +1,188 @@
+
+name: Build A51 Kernel Variants
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  build:
+    name: Build ${{ matrix.variant }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 360
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: AOSP-KSU
+            variant_slug: aosp-ksu
+            aosp: true
+            ksu: true
+
+          - variant: AOSP-NoKSU
+            variant_slug: aosp-noksu
+            aosp: true
+            ksu: false
+
+          - variant: OneUI-KSU
+            variant_slug: oneui-ksu
+            aosp: false
+            ksu: true
+
+          - variant: OneUI-NoKSU
+            variant_slug: oneui-noksu
+            aosp: false
+            ksu: false
+
+    steps:
+      - name: Checkout kernel source
+        uses: actions/checkout@v4
+        with:
+          ref: Grass-Unified
+          submodules: recursive
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            bash git make \
+            libssl-dev curl wget \
+            bc pkg-config m4 \
+            libtool automake autoconf \
+            bison flex build-essential \
+            libelf-dev python3 cpio zip unzip
+
+      - name: Install WeebX Clang
+        run: |
+          wget "$(curl -fsSL https://raw.githubusercontent.com/XSans0/WeebX-Clang/main/main/link.txt)" \
+            -O weebx-clang.tar.gz
+
+          mkdir -p toolchain
+          tar -xvf weebx-clang.tar.gz -C toolchain
+
+          test -x toolchain/bin/clang
+          toolchain/bin/clang --version
+
+      - name: Build kernel
+        shell: bash
+        run: |
+          ARGS=(--target a51)
+
+          if [ "${{ matrix.aosp }}" = "true" ]; then
+            ARGS+=(--aosp)
+          fi
+
+          if [ "${{ matrix.ksu }}" = "false" ]; then
+            ARGS+=(--no-ksu)
+          fi
+
+          echo "Building ${{ matrix.variant }}"
+          echo "Arguments: ${ARGS[*]}"
+
+          python3 build_kernel.py "${ARGS[@]}"
+
+      - name: Locate and rename kernel ZIP
+        id: package
+        shell: bash
+        run: |
+          ZIP=$(find . -maxdepth 1 -type f \
+            -name 'GrassKernel_a51_*.zip' | head -n 1)
+
+          if [ -z "$ZIP" ]; then
+            echo "Kernel ZIP was not generated!"
+            find . -type f -name '*.zip'
+            exit 1
+          fi
+
+          OUTPUT="GrassKernel_a51_${{ matrix.variant_slug }}.zip"
+
+          cp "$ZIP" "$OUTPUT"
+
+          echo "Created: $OUTPUT"
+          echo "zip=$OUTPUT" >> "$GITHUB_OUTPUT"
+
+      - name: Upload kernel artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: kernel-${{ matrix.variant_slug }}
+          path: ${{ steps.package.outputs.zip }}
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    name: Publish Combined Release
+    runs-on: ubuntu-22.04
+    needs: build
+    if: needs.build.result == 'success'
+
+    steps:
+      - name: Download all kernel artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: kernel-*
+          path: dist
+          merge-multiple: true
+
+      - name: Verify all four builds
+        shell: bash
+        run: |
+          echo "Checking kernel packages..."
+
+          EXPECTED=(
+            GrassKernel_a51_aosp-ksu.zip
+            GrassKernel_a51_aosp-noksu.zip
+            GrassKernel_a51_oneui-ksu.zip
+            GrassKernel_a51_oneui-noksu.zip
+          )
+
+          for FILE in "${EXPECTED[@]}"; do
+            if [ ! -f "dist/$FILE" ]; then
+              echo "Missing: $FILE"
+              exit 1
+            fi
+
+            echo "Found: $FILE"
+          done
+
+          echo "All four kernel packages are ready!"
+
+      - name: Generate release tag
+        id: release
+        run: |
+          TAG="a51-kernel-variants-$(date -u +%Y%m%d-%H%M%S)"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.release.outputs.tag }}
+          name: Galaxy A51 - Kernel Variants
+          body: |
+            # Grass Kernel - Samsung Galaxy A51
+            
+            KernelSU is outdated using it not recomended  
+            Four experimental kernel variants.
+
+            | Variant | ROM | KernelSU |
+            |---|---|---|
+            | AOSP-KSU | AOSP | Enabled |
+            | AOSP-NoKSU | AOSP | Disabled |
+            | OneUI-KSU | OneUI | Enabled |
+            | OneUI-NoKSU | OneUI | Disabled |
+            
+            Device: Samsung Galaxy A51 SM-A515F
+            Target: a51
+            Compiler: WeebX Clang
+
+            Built automatically using GitHub Actions.
+
+            Flash at your own risk.
+          files: dist/*.zip
+          prerelease: true
+          make_latest: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
