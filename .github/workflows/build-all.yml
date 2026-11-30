@@ -74,6 +74,8 @@ jobs:
 
           if [ "${{ matrix.aosp }}" = "true" ]; then
             ARGS+=(--aosp)
+          else
+            ARGS+=(--oneui)
           fi
 
           if [ "${{ matrix.ksu }}" = "false" ]; then
@@ -130,8 +132,6 @@ jobs:
       - name: Verify all four builds
         shell: bash
         run: |
-          echo "Checking kernel packages..."
-
           EXPECTED=(
             GrassKernel_a51_aosp-ksu.zip
             GrassKernel_a51_aosp-noksu.zip
@@ -153,7 +153,7 @@ jobs:
       - name: Generate release tag
         id: release
         run: |
-          TAG="a51-kernel-variants-$(date -u +%Y%m%d-%H%M%S)"
+          TAG="a51-kernel-variants-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
 
       - name: Publish GitHub Release
@@ -163,17 +163,18 @@ jobs:
           name: Galaxy A51 - Kernel Variants
           body: |
             # Grass Kernel - Samsung Galaxy A51
-            
-            KernelSU is outdated using it not recomended  
-            Four experimental kernel variants.
 
+            Four experimental kernel variants.
+            KernelSu is old and not reccomended
+
+            
             | Variant | ROM | KernelSU |
             |---|---|---|
             | AOSP-KSU | AOSP | Enabled |
             | AOSP-NoKSU | AOSP | Disabled |
             | OneUI-KSU | OneUI | Enabled |
             | OneUI-NoKSU | OneUI | Disabled |
-            
+
             Device: Samsung Galaxy A51 SM-A515F
             Target: a51
             Compiler: WeebX Clang
