@@ -1,5 +1,5 @@
 
-name: Build A51 KernelSU
+name: Build A51 KernelSU AOSP
 
 on:
   workflow_dispatch:
